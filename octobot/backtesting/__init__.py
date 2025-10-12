@@ -17,6 +17,7 @@
 from octobot.backtesting import abstract_backtesting_test
 from octobot.backtesting import independent_backtesting
 from octobot.backtesting import octobot_backtesting
+from octobot.backtesting import errors
 from octobot.backtesting.abstract_backtesting_test import (
     AbstractBacktestingTest,
 )
@@ -26,9 +27,15 @@ from octobot.backtesting.independent_backtesting import (
 from octobot.backtesting.octobot_backtesting import (
     OctoBotBacktesting,
 )
+from octobot.backtesting.errors import (
+    BacktestingError,
+    InvalidBacktestingDataError,
+)
 
 __all__ = [
     "OctoBotBacktesting",
     "IndependentBacktesting",
     "AbstractBacktestingTest",
+    "BacktestingError",
+    "InvalidBacktestingDataError",
 ]

@@ -10,6 +10,7 @@ import datetime
 import octobot.api
 import octobot.backtesting
 import octobot.community
+import octobot.constants as constants
 import octobot.backtesting.minimal_data_importer as minimal_data_importer
 
 import octobot_backtesting.api
@@ -30,6 +31,8 @@ import octobot_trading.api
 import octobot_trading.enums as trading_enums
 import octobot_trading.constants as trading_constants
 import octobot_trading.util.test_tools.exchange_data as exchange_data_import
+
+import octobot.backtesting.errors as backtesting_errors
 
 # todo
 # - api to start a backtesting from profile_data
@@ -110,10 +113,10 @@ async def update_backtesting_symbols_data(
     start_time: float, end_time: float,
     first_traded_symbols: list, last_traded_symbols: list, first_traded_symbols_time: float,
     close_price_only: bool = False,
+    requires_traded_symbol_prices_at_all_time: bool = True,
 ) -> (exchange_data_import.ExchangeData, float):
     updated_start_times = []
     is_custom_strategy = octobot.community.models.is_custom_strategy_profile(profile_data)
-    requires_traded_symbol_prices_at_all_time = kw_configuration.requires_all_traded_symbol_prices(profile_data)
     # can adapt backtesting start and end time on custom strategies that require symbol prices at all time
     allow_any_backtesting_start_and_end_time = is_custom_strategy and requires_traded_symbol_prices_at_all_time
 
@@ -178,7 +181,7 @@ def ensure_ohlcv_validity(
     first_traded_symbols_time: float, allow_any_backtesting_start_and_end_time: bool
 ) -> typing.Optional[float]:
     if not ohlcvs:
-        raise errors.InvalidBacktestingDataError(f"No {symbol} {time_frame.value} {exchange} OHLCV data")
+        raise backtesting_errors.InvalidBacktestingDataError(f"No {symbol} {time_frame.value} {exchange} OHLCV data")
     # ensure history is going approximately to start_time
     first_candle_time = ohlcvs[0][common_enums.PriceIndexes.IND_PRICE_TIME.value]
     last_candle_time = ohlcvs[-1][common_enums.PriceIndexes.IND_PRICE_TIME.value]
@@ -216,15 +219,15 @@ def ensure_compatible_candle_time(
     # ensure history is going approximately to first_open_time
     if not allow_candles_beyond_range:
         # first_candle_time starting before the first_open_time (more candles than required)
-        if first_candle_time < first_open_time - kw_constants.BACKTESTING_DATA_ALLOWED_PRICE_WINDOW:
-            raise errors.InvalidBacktestingDataError(
+        if first_candle_time < first_open_time - constants.BACKTESTING_DATA_ALLOWED_PRICE_WINDOW:
+            raise backtesting_errors.InvalidBacktestingDataError(
                 f"{symbol} {time_frame.value} {exchange} OHLCV data starts too early "
                 f"({first_candle_time} vs {first_open_time})"
             )
     time_frame_seconds = common_enums.TimeFramesMinutes[time_frame] * common_constants.MINUTE_TO_SECONDS
     if first_candle_time > first_open_time + time_frame_seconds:
         if required_from_the_start:
-            max_allowed_delayed_start = first_traded_symbols_time + kw_constants.BACKTESTING_DATA_ALLOWED_PRICE_WINDOW
+            max_allowed_delayed_start = first_traded_symbols_time + constants.BACKTESTING_DATA_ALLOWED_PRICE_WINDOW
             # missing initial candles, align start time to the first candle time when possible
             if allow_any_backtesting_start_and_end_time or first_candle_time < max_allowed_delayed_start:
                 adapted_start_time = first_candle_time 
@@ -234,7 +237,7 @@ def ensure_compatible_candle_time(
                     f"{first_candle_time} (delta: {datetime.timedelta(seconds=first_candle_time - first_open_time)})"
                 )
             else:
-                raise errors.InvalidBacktestingDataError(
+                raise backtesting_errors.InvalidBacktestingDataError(
                     f"{symbol} {time_frame.value} {exchange} OHLCV data starts too late "
                     f"({first_candle_time} vs {first_open_time})"
                 )
@@ -248,13 +251,13 @@ def ensure_compatible_candle_time(
     if not allow_candles_beyond_range:
         # last_open_time ending after the last_candle_time (more candles than required)
         if last_open_time < last_candle_time:
-            raise errors.InvalidBacktestingDataError(
+            raise backtesting_errors.InvalidBacktestingDataError(
                 f"{symbol} {time_frame.value} {exchange} OHLCV data ends too late ({last_open_time} vs {last_candle_time})"
             )
 
-    if last_open_time - kw_constants.BACKTESTING_DATA_ALLOWED_PRICE_WINDOW > last_candle_time:
+    if last_open_time - constants.BACKTESTING_DATA_ALLOWED_PRICE_WINDOW > last_candle_time:
         if required_till_the_end:
-            raise errors.InvalidBacktestingDataError(
+            raise backtesting_errors.InvalidBacktestingDataError(
                 f"{symbol} {time_frame.value} {exchange} OHLCV data ends too early ({last_candle_time} vs {last_open_time})"
             )
         else:
@@ -267,12 +270,12 @@ def ensure_compatible_candle_time(
         # ensure adapted_start_time is not reducing too much the global backtesting duration
         ideal_duration = last_open_time - first_open_time
         adapted_duration = last_candle_time - adapted_start_time
-        if adapted_duration < ideal_duration * kw_constants.BACKTESTING_MIN_DURATION_RATIO:
-            raise errors.InvalidBacktestingDataError(
+        if adapted_duration < ideal_duration * constants.BACKTESTING_MIN_DURATION_RATIO:
+            raise backtesting_errors.InvalidBacktestingDataError(
                 f"{symbol} {time_frame.value} {exchange} OHLCV adapted backtesting start time starts too late resulting "
-                f"in a {round(adapted_duration/kw_constants.ONE_DAY, 1)} days backtesting duration "
-                f"vs {round(ideal_duration/kw_constants.ONE_DAY, 1)} ideal days. Min allowed is "
-                f"{round(ideal_duration * kw_constants.BACKTESTING_MIN_DURATION_RATIO / kw_constants.ONE_DAY, 1)} days."
+                f"in a {round(adapted_duration/common_constants.DAYS_TO_SECONDS, 1)} days backtesting duration "
+                f"vs {round(ideal_duration/common_constants.DAYS_TO_SECONDS, 1)} ideal days. Min allowed is "
+                f"{round(ideal_duration * constants.BACKTESTING_MIN_DURATION_RATIO / common_constants.DAYS_TO_SECONDS, 1)} days."
             )
     return adapted_start_time
 
@@ -280,13 +283,14 @@ def ensure_compatible_candle_time(
 def iter_fetched_ohlcvs(ohlcvs: list[list[typing.Union[float, str]]]):
     ohlcvs_by_symbol = {}
     for ohlcv in ohlcvs:
+        time_frame = ohlcv[0]
         symbol = ohlcv[1]
-        time_frame = ohlcv[2]
+        candles = ohlcv[2:]
         if symbol not in ohlcvs_by_symbol:
             ohlcvs_by_symbol[symbol] = {}
         if time_frame not in ohlcvs_by_symbol[symbol]:
             ohlcvs_by_symbol[symbol][time_frame] = []
-        ohlcvs_by_symbol[symbol][time_frame].append(ohlcv)
+        ohlcvs_by_symbol[symbol][time_frame].append(candles)
     for symbol, time_frames in ohlcvs_by_symbol.items():
         for time_frame, ohlcvs in time_frames.items():
             yield symbol, time_frame, ohlcvs
@@ -339,5 +343,5 @@ async def _init_preloaded_candle_managers(
                 start_time, end_time
             )
             backtest_data.preloaded_candle_managers[key] = await octobot_trading.api.create_preloaded_candles_manager(
-                kw_exchanges.format_candles(market_details)
+                market_details.get_formatted_candles()
             )
