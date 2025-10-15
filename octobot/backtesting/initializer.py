@@ -1,14 +1,8 @@
-import contextlib
-import decimal
 import logging
-import math
-import time
-import numpy
 import typing
 import datetime
 
-import octobot.api
-import octobot.backtesting
+import octobot.backtesting.independent_backtesting
 import octobot.community
 import octobot.constants as constants
 import octobot.backtesting.minimal_data_importer as minimal_data_importer
@@ -18,25 +12,20 @@ import octobot_backtesting.backtest_data
 
 import octobot_commons.constants as common_constants
 import octobot_commons.enums as common_enums
+import octobot_commons.configuration as commons_configuration
 import octobot_commons.logging as commons_logging
-import octobot_commons.pretty_printer as pretty_printer
 import octobot_commons.profiles as commons_profiles
 import octobot_commons.symbols as commons_symbols
 import octobot_commons.list_util as list_util
 import octobot_commons.timestamp_util as timestamp_util
 
 import octobot_tentacles_manager.api
+import octobot_tentacles_manager.configuration
 
 import octobot_trading.api
-import octobot_trading.enums as trading_enums
-import octobot_trading.constants as trading_constants
 import octobot_trading.util.test_tools.exchange_data as exchange_data_import
 
 import octobot.backtesting.errors as backtesting_errors
-
-# todo
-# - api to start a backtesting from profile_data
-# - include load exchange fees if necessary
 
 
 def _empty_config_proxy(*_, **__):
@@ -46,24 +35,29 @@ def _empty_config_proxy(*_, **__):
 async def run_backtesting(
     exchange_data: exchange_data_import.ExchangeData,
     profile_data: commons_profiles.ProfileData,
-) -> octobot.backtesting.IndependentBacktesting:
+    backtesting_config: commons_configuration.Configuration,
+    tentacles_config: octobot_tentacles_manager.configuration.TentaclesSetupConfiguration,
+    enable_logs: bool = False,
+) -> "octobot.backtesting.independent_backtesting.IndependentBacktesting":
     octobot_tentacles_manager.api.set_tentacle_config_proxy(_empty_config_proxy)
-    backtest_data = await _init_backtest_data(exchange_data, profile_data)
+    backtest_data = await _init_backtest_data(
+        exchange_data, backtesting_config, tentacles_config
+    )
     independent_backtesting = None
     try:
         with commons_logging.temporary_log_level(logging.INFO):
             independent_backtesting = _init_independent_backtesting(
-                exchange_data, profile_data, backtest_data, enable_logs=False
+                exchange_data, profile_data, backtest_data, enable_logs=enable_logs
             )
-            await octobot.api.initialize_and_run_independent_backtesting(independent_backtesting)
+            await independent_backtesting.initialize_and_run(log_errors=True)
             await independent_backtesting.join_backtesting_updater(None)
         # independent_backtesting.log_report()  # uncomment to debug
         return independent_backtesting
     finally:
         if independent_backtesting is not None:
             with commons_logging.temporary_log_level(logging.INFO):
-                await octobot.api.clear_backtesting_fetched_data(independent_backtesting)
-                await octobot.api.stop_independent_backtesting(independent_backtesting)
+                await independent_backtesting.clear_fetched_data()
+                await independent_backtesting.stop(memory_check=False, should_raise=False)
 
 
 def _init_independent_backtesting(
@@ -71,8 +65,8 @@ def _init_independent_backtesting(
     profile_data: commons_profiles.ProfileData,
     backtest_data: octobot_backtesting.backtest_data.BacktestData,
     enable_logs: bool = False,
-) -> octobot.backtesting.IndependentBacktesting:
-    independent_backtesting = octobot.api.create_independent_backtesting(
+) -> "octobot.backtesting.independent_backtesting.IndependentBacktesting":
+    independent_backtesting = octobot.backtesting.independent_backtesting.IndependentBacktesting(
         backtest_data.config,
         backtest_data.tentacles_config,
         backtest_data.data_files,
@@ -298,16 +292,11 @@ def iter_fetched_ohlcvs(ohlcvs: list[list[typing.Union[float, str]]]):
 
 async def _init_backtest_data(
     exchange_data: exchange_data_import.ExchangeData,
-    profile_data: commons_profiles.ProfileData,
+    backtesting_config: commons_configuration.Configuration,
+    tentacles_config: octobot_tentacles_manager.configuration.TentaclesSetupConfiguration,
 ) -> octobot_backtesting.backtest_data.BacktestData:
-    tentacles_config = kw_configuration.get_full_tentacles_setup_config(profile_data)
-    kw_configuration.apply_leverage_config(profile_data)
-    profile_data.exchanges = [] # clear exchange to avoid conflicts with backtesting exchanges
-    config = kw_configuration.get_config(
-        profile_data, exchange_data, tentacles_config, False, False, False
-    )
     backtest_data = await octobot_backtesting.api.create_and_init_backtest_data(
-        [], config.config, tentacles_config, True
+        [], backtesting_config.config, tentacles_config, True
     )
     backtest_data.use_cached_markets = True
     await _init_importers(exchange_data, backtest_data)

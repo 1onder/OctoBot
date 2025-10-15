@@ -18,6 +18,7 @@ from octobot.backtesting import abstract_backtesting_test
 from octobot.backtesting import independent_backtesting
 from octobot.backtesting import octobot_backtesting
 from octobot.backtesting import errors
+from octobot.backtesting import initializer
 from octobot.backtesting.abstract_backtesting_test import (
     AbstractBacktestingTest,
 )
@@ -31,6 +32,11 @@ from octobot.backtesting.errors import (
     BacktestingError,
     InvalidBacktestingDataError,
 )
+from octobot.backtesting.initializer import (
+    run_backtesting,
+    update_backtesting_symbols_data,
+    ensure_compatible_candle_time,
+)
 
 __all__ = [
     "OctoBotBacktesting",
@@ -38,4 +44,7 @@ __all__ = [
     "AbstractBacktestingTest",
     "BacktestingError",
     "InvalidBacktestingDataError",
+    "run_backtesting",
+    "update_backtesting_symbols_data",
+    "ensure_compatible_candle_time",
 ]
